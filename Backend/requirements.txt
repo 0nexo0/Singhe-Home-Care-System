@@ -1,0 +1,54 @@
+# Security note: starlette, cryptography, pyasn1 and setuptools are pinned
+# at or above the versions that fix the CVEs reported by `pip-audit` on the
+# previous pins (starlette 1.2.1 alone carried a request.url path-injection
+# and a form-parsing resource-exhaustion issue).
+#
+# Re-check with:  python -m pip_audit
+#
+# Known remaining finding: `ecdsa` (pulled in by python-jose) has an
+# unfixed Minerva timing advisory on P-256. This app signs with HS256
+# only, so that code path is never exercised.
+annotated-doc==0.0.4
+annotated-types==0.7.0
+anyio==4.13.0
+bcrypt==5.0.0
+certifi==2026.5.20
+cffi==2.0.0
+charset-normalizer==3.4.7
+click==8.4.1
+colorama==0.4.6
+cryptography==50.0.0
+dnspython==2.8.0
+ecdsa==0.19.2
+email-validator==2.3.0
+fastapi==0.136.3
+greenlet==3.5.1
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.18
+packaging==26.2
+# passlib removed: it is unmaintained, its bcrypt backend is broken
+# against bcrypt>=5, and app/utils/security.py now calls bcrypt directly.
+pyasn1==0.6.4
+pycparser==3.0
+pydantic==2.13.4
+pydantic_core==2.46.4
+PyJWT==2.13.0
+PyMySQL==1.2.0
+python-dotenv==1.2.2
+python-jose==3.5.0
+redis==5.2.1
+requests==2.34.2
+rsa==4.9.1
+setuptools==84.0.0
+six==1.17.0
+SQLAlchemy==2.0.50
+starlette==1.6.0
+typing-inspection==0.4.2
+typing_extensions==4.15.0
+urllib3==2.7.0
+uvicorn==0.49.0
+websockets==16.0
+wheel==0.47.0
+wsproto==1.3.2

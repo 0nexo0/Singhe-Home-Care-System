@@ -1,0 +1,76 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+egg.info/
+*.egg-info/
+.eggs/
+*.egg
+pip-wheel-metadata/
+*.manifest
+*.spec
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Environment files
+.env
+.env.*
+# ...but the template MUST be committable: it documents every required
+# setting and contains no real values. Without this negation the ".env.*"
+# rule above silently swallows it.
+!.env.example
+!**/.env.example
+
+# Database / local data
+*.db
+*.sqlite3
+*.sqlite
+
+# Logs
+*.log
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Node / Vite / Frontend
+node_modules/
+Frontend/node_modules/
+Frontend/dist/
+Frontend/.vite/
+Frontend/coverage/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test / coverage outputs
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime credential/state cache.
+# Backend/.cache/metabase_session.json holds a LIVE Metabase session token
+# and was not covered by any rule here, so it was committable.
+.cache/
+Backend/.cache/
+*.session.json
+metabase_session.json
+last_record_id.txt
+last_sync_time.json
+
+# Build output
+dist/
+Frontend/dist/
