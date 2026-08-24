@@ -777,9 +777,11 @@ const Analytics = () => {
       const response = await api.get(
         `/analytics/agents?${buildFilterParams().toString()}`,
       );
+      // Setting agentPerformance is enough: the effect below re-runs
+      // applyFilters whenever it changes. Calling applyFilters here as well
+      // duplicated that work through the copy captured when this callback was
+      // memoized, which is a render behind once filters change.
       setAgentPerformance(response.data);
-      // Apply filters to the data
-      applyFilters(response.data);
     } catch (err) {
       console.error("Failed to fetch agent performance:", err);
       setAgentPerformance([]);
@@ -1197,7 +1199,7 @@ const Analytics = () => {
 
       filteredData.forEach((agent) => {
         const rate = agent.completion_rate || 0;
-        let level = "⭐ Average";
+        let level;
         if (rate >= 90) level = "🌟🌟🌟 Excellent";
         else if (rate >= 75) level = "🌟🌟 Good";
         else if (rate >= 50) level = "⭐ Fair";

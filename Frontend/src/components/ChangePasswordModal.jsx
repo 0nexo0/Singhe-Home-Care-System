@@ -5,6 +5,45 @@ import { X, Eye, EyeOff, Key, User, Shield, CheckCircle, XCircle } from 'lucide-
 import api from '../services/api';
 import { checkPassword, PASSWORD_MIN_LENGTH } from '../utils/passwordPolicy';
 
+// --- Password strength helpers ---
+// At module scope: a component defined inside the modal's render body is a
+// new type on every keystroke, so React remounts it rather than updating it.
+
+const getPasswordStrength = (password) => {
+  if (!password) return null;
+  let score = 0;
+  if (password.length >= PASSWORD_MIN_LENGTH) score++;
+  if (password.length >= 16) score++;
+  if (/[0-9]/.test(password)) score++;
+  if (/[!@#$%^&*(),.?":{}|<>]/.test(password)) score++;
+  if (/[A-Z]/.test(password)) score++;
+
+  if (score <= 2) return { label: 'Weak', bars: 1, barColor: 'bg-red-500', textColor: 'text-red-500' };
+  if (score === 3) return { label: 'Fair', bars: 2, barColor: 'bg-amber-500', textColor: 'text-amber-500' };
+  if (score === 4) return { label: 'Strong', bars: 3, barColor: 'bg-green-500', textColor: 'text-green-600' };
+  return { label: 'Very Strong', bars: 4, barColor: 'bg-green-600', textColor: 'text-green-700' };
+};
+
+const PasswordStrengthBar = ({ password }) => {
+  const strength = getPasswordStrength(password);
+  if (!strength) return null;
+  return (
+    <div className="space-y-1 mt-2">
+      <div className="flex gap-1">
+        {[1, 2, 3, 4].map((bar) => (
+          <div
+            key={bar}
+            className={`h-1 flex-1 rounded-full transition-colors duration-300 ${bar <= strength.bars ? strength.barColor : 'bg-gray-200'
+              }`}
+          />
+        ))}
+      </div>
+      <p className={`text-xs font-medium ${strength.textColor}`}>{strength.label}</p>
+    </div>
+  );
+};
+// --- End password strength helpers ---
+
 const ChangePasswordModal = ({ isOpen, onClose }) => {
   const { user, logout } = useAuth();
   const [currentPassword, setCurrentPassword] = useState('');
@@ -18,13 +57,6 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
   const [success, setSuccess] = useState('');
   const [userDetails, setUserDetails] = useState(null);
 
-  // Fetch user details when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      fetchUserDetails();
-    }
-  }, [isOpen]);
-
   const fetchUserDetails = async () => {
     try {
       const response = await api.get('/auth/me');
@@ -33,6 +65,14 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
       console.error('Failed to fetch user details:', err);
     }
   };
+
+  // Fetch user details when modal opens. Declared after fetchUserDetails so
+  // the effect does not read the binding before it is initialised.
+  useEffect(() => {
+    if (isOpen) {
+      fetchUserDetails();
+    }
+  }, [isOpen]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -106,42 +146,6 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
     setSuccess('');
     onClose();
   }
-
-  // --- Password strength helpers ---
-  const getPasswordStrength = (password) => {
-    if (!password) return null;
-    let score = 0;
-    if (password.length >= PASSWORD_MIN_LENGTH) score++;
-    if (password.length >= 16) score++;
-    if (/[0-9]/.test(password)) score++;
-    if (/[!@#$%^&*(),.?":{}|<>]/.test(password)) score++;
-    if (/[A-Z]/.test(password)) score++;
-
-    if (score <= 2) return { label: 'Weak', bars: 1, barColor: 'bg-red-500', textColor: 'text-red-500' };
-    if (score === 3) return { label: 'Fair', bars: 2, barColor: 'bg-amber-500', textColor: 'text-amber-500' };
-    if (score === 4) return { label: 'Strong', bars: 3, barColor: 'bg-green-500', textColor: 'text-green-600' };
-    return { label: 'Very Strong', bars: 4, barColor: 'bg-green-600', textColor: 'text-green-700' };
-  };
-
-  const PasswordStrengthBar = ({ password }) => {
-    const strength = getPasswordStrength(password);
-    if (!strength) return null;
-    return (
-      <div className="space-y-1 mt-2">
-        <div className="flex gap-1">
-          {[1, 2, 3, 4].map((bar) => (
-            <div
-              key={bar}
-              className={`h-1 flex-1 rounded-full transition-colors duration-300 ${bar <= strength.bars ? strength.barColor : 'bg-gray-200'
-                }`}
-            />
-          ))}
-        </div>
-        <p className={`text-xs font-medium ${strength.textColor}`}>{strength.label}</p>
-      </div>
-    );
-  };
-  // --- End password strength helpers ---
 
   if (!isOpen) return null;
 

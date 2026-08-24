@@ -5,6 +5,12 @@ import { toast, ToastContainer } from 'react-toastify';
 
 const AuthContext = createContext(null);
 
+// Renew the access token this many ms before it actually expires, so we
+// proactively refresh in the background instead of waiting for a request
+// to fail with 401 first (the reactive path in api.js still covers us
+// if this timer is late, e.g. laptop was asleep).
+const REFRESH_MARGIN_MS = 60 * 1000; // 1 minute
+
 // Global reference for WebSocket disconnect
 let globalDisconnectWebSocket = null;
 let globalCheckAuthAndConnect = null;
@@ -28,39 +34,6 @@ export const AuthProvider = ({ children }) => {
   const [isSessionValid, setIsSessionValid] = useState(false);
   const wsDisconnectRef = useRef(null);
   const wsCheckAuthRef = useRef(null);
-
-  // Renew the access token this many ms before it actually expires, so we
-  // proactively refresh in the background instead of waiting for a request
-  // to fail with 401 first (the reactive path in api.js still covers us
-  // if this timer is late, e.g. laptop was asleep).
-  const REFRESH_MARGIN_MS = 60 * 1000; // 1 minute
-
-  const checkSessionExpiry = useCallback(async () => {
-    const tokenExpiry = localStorage.getItem('token_expiry');
-    if (!tokenExpiry) return false;
-
-    const expiryTime = parseInt(tokenExpiry);
-    const timeLeft = expiryTime - Date.now();
-
-    if (timeLeft <= 0) {
-      console.log('⏰ Session expired, logging out');
-      await logout();
-      return false;
-    }
-
-    if (timeLeft <= REFRESH_MARGIN_MS) {
-      try {
-        console.log('🔄 Access token nearing expiry, refreshing silently...');
-        await authService.refreshToken();
-        console.log('✅ Silent refresh succeeded');
-      } catch (e) {
-        console.log('⏰ Silent refresh failed, logging out:', e?.response?.status);
-        await logout();
-        return false;
-      }
-    }
-    return true;
-  }, []);
 
   const logout = useCallback(async () => {
     console.log('🚪 Logging out...');
@@ -119,6 +92,35 @@ export const AuthProvider = ({ children }) => {
 
     toast.success("Logout Complete");
   }, []);
+
+  // Declared after logout() because it calls it -- reading `logout` from an
+  // earlier line would capture the binding before it is initialised.
+  const checkSessionExpiry = useCallback(async () => {
+    const tokenExpiry = localStorage.getItem('token_expiry');
+    if (!tokenExpiry) return false;
+
+    const expiryTime = parseInt(tokenExpiry);
+    const timeLeft = expiryTime - Date.now();
+
+    if (timeLeft <= 0) {
+      console.log('⏰ Session expired, logging out');
+      await logout();
+      return false;
+    }
+
+    if (timeLeft <= REFRESH_MARGIN_MS) {
+      try {
+        console.log('🔄 Access token nearing expiry, refreshing silently...');
+        await authService.refreshToken();
+        console.log('✅ Silent refresh succeeded');
+      } catch (e) {
+        console.log('⏰ Silent refresh failed, logging out:', e?.response?.status);
+        await logout();
+        return false;
+      }
+    }
+    return true;
+  }, [logout]);
 
   const checkAuth = useCallback(async () => {
     const token = localStorage.getItem('access_token');

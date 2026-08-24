@@ -22,6 +22,45 @@ import {
 import { toast, ToastContainer } from 'react-toastify';
 import { Eye, EyeOff } from "lucide-react";
 
+// ==================== PASSWORD HELPERS ====================
+// Both live at module scope: defining a component inside Users() gives it a
+// fresh identity on every render, so React unmounts and remounts the bar
+// instead of updating it -- which is what made the password inputs lose
+// focus while typing.
+
+const getPasswordStrength = (password) => {
+  if (!password) return null;
+  let score = 0;
+  if (password.length >= PASSWORD_MIN_LENGTH) score++;
+  if (password.length >= 16) score++;
+  if (/[0-9]/.test(password)) score++;
+  if (/[!@#$%^&*(),.?":{}|<>]/.test(password)) score++;
+  if (/[A-Z]/.test(password)) score++;
+
+  if (score <= 2) return { label: 'Weak', bars: 1, barColor: 'bg-red-500', textColor: 'text-red-500' };
+  if (score === 3) return { label: 'Fair', bars: 2, barColor: 'bg-amber-500', textColor: 'text-amber-500' };
+  if (score === 4) return { label: 'Strong', bars: 3, barColor: 'bg-green-500', textColor: 'text-green-600' };
+  return { label: 'Very Strong', bars: 4, barColor: 'bg-green-600', textColor: 'text-green-700' };
+};
+
+const PasswordStrengthBar = ({ password }) => {
+  const strength = getPasswordStrength(password);
+  if (!strength) return null;
+  return (
+    <div className="mt-1 space-y-1 min-h-5">
+      <div className="flex gap-1">
+        {[1, 2, 3, 4].map((bar) => (
+          <div
+            key={bar}
+            className={`h-1 flex-1 rounded-full transition-colors duration-300 ${bar <= strength.bars ? strength.barColor : 'bg-gray-200'}`}
+          />
+        ))}
+      </div>
+      <p className={`text-[13px] font-medium ${strength.textColor}`}>{strength.label}</p>
+    </div>
+  );
+};
+
 const Users = () => {
 
   //add for error display in Reset password option
@@ -68,41 +107,6 @@ const Users = () => {
 
   const isValidEPF = (value) => {
     return /^\d{1,5}$/.test(value);
-  };
-
-  // ==================== PASSWORD HELPERS ====================
-
-  const getPasswordStrength = (password) => {
-    if (!password) return null;
-    let score = 0;
-    if (password.length >= PASSWORD_MIN_LENGTH) score++;
-    if (password.length >= 16) score++;
-    if (/[0-9]/.test(password)) score++;
-    if (/[!@#$%^&*(),.?":{}|<>]/.test(password)) score++;
-    if (/[A-Z]/.test(password)) score++;
-
-    if (score <= 2) return { label: 'Weak', bars: 1, barColor: 'bg-red-500', textColor: 'text-red-500' };
-    if (score === 3) return { label: 'Fair', bars: 2, barColor: 'bg-amber-500', textColor: 'text-amber-500' };
-    if (score === 4) return { label: 'Strong', bars: 3, barColor: 'bg-green-500', textColor: 'text-green-600' };
-    return { label: 'Very Strong', bars: 4, barColor: 'bg-green-600', textColor: 'text-green-700' };
-  };
-
-  const PasswordStrengthBar = ({ password }) => {
-    const strength = getPasswordStrength(password);
-    if (!strength) return null;
-    return (
-      <div className="mt-1 space-y-1 min-h-5">
-        <div className="flex gap-1">
-          {[1, 2, 3, 4].map((bar) => (
-            <div
-              key={bar}
-              className={`h-1 flex-1 rounded-full transition-colors duration-300 ${bar <= strength.bars ? strength.barColor : 'bg-gray-200'}`}
-            />
-          ))}
-        </div>
-        <p className={`text-[13px] font-medium ${strength.textColor}`}>{strength.label}</p>
-      </div>
-    );
   };
 
   // Validate for reset-password modal
@@ -168,10 +172,6 @@ const Users = () => {
     }
   }, [formData.first_name, formData.epf_no]);
 
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
   const fetchUsers = async () => {
     try {
       setLoading(true);
@@ -187,6 +187,12 @@ const Users = () => {
       setLoading(false);
     }
   };
+
+  // Declared after fetchUsers so the effect does not read the binding
+  // before it is initialised.
+  useEffect(() => {
+    fetchUsers();
+  }, []);
 
   const handleCreateUser = async (e) => {
     e.preventDefault();

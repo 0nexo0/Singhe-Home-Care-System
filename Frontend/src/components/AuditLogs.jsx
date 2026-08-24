@@ -19,6 +19,164 @@ import api from '../services/api';
 import { useWebSocket } from '../hooks/useWebSocket';
 import * as XLSX from 'xlsx';
 
+// ==================== PRESENTATIONAL HELPERS ====================
+// These are pure and live at module scope. Anything that renders JSX must be
+// declared here rather than inside AuditLogs(): a component created during
+// render gets a new type identity every pass, so React tears the old tree
+// down and mounts a fresh one instead of updating it. That is what discarded
+// UserFilterDropdown's open/closed state every time a live audit event
+// arrived and re-rendered the page.
+
+const getRoleIcon = (role) => {
+  const roleMap = {
+    'admin': { icon: Crown, color: 'text-amber-500', bg: 'bg-amber-100', label: 'Administrator' },
+    'marketing agent': { icon: Star, color: 'text-purple-500', bg: 'bg-purple-100', label: 'Marketing Agent' },
+    'agent': { icon: Briefcase, color: 'text-blue-500', bg: 'bg-blue-100', label: 'Support Agent' },
+  };
+  const matched = roleMap[role?.toLowerCase()] || { icon: UserCircle, color: 'text-gray-500', bg: 'bg-gray-100', label: role || 'User' };
+  const Icon = matched.icon;
+  return { Icon, ...matched };
+};
+
+const getUserInitials = (username) => {
+  return username?.charAt(0)?.toUpperCase() || 'U';
+};
+
+const getUserAvatarColor = (username) => {
+  const colors = [
+    'from-blue-500 to-blue-600',
+    'from-purple-500 to-purple-600',
+    'from-emerald-500 to-emerald-600',
+    'from-rose-500 to-rose-600',
+    'from-amber-500 to-amber-600',
+    'from-cyan-500 to-cyan-600',
+    'from-indigo-500 to-indigo-600',
+    'from-pink-500 to-pink-600'
+  ];
+  const hash = username?.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) || 0;
+  return colors[hash % colors.length];
+};
+
+const AnimatedStatCard = ({ title, value, icon: Icon, color, change, subtitle }) => (
+  <div className={`group relative overflow-hidden bg-gradient-to-r ${color} rounded-2xl p-5 text-white shadow-xl hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1`}>
+    <div className="absolute top-0 right-0 w-32 h-32 opacity-10 group-hover:opacity-20 transition-opacity">
+      <Icon className="w-full h-full" />
+    </div>
+    <div className="relative z-10">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-white/80 text-xs font-medium tracking-wide">{title}</p>
+        <Icon className="h-6 w-6 opacity-80" />
+      </div>
+      <p className="text-3xl font-bold mb-1">{typeof value === 'number' ? value.toLocaleString() : value}</p>
+      {subtitle && <p className="text-white/70 text-[10px]">{subtitle}</p>}
+      {change !== undefined && (
+        <div className="flex items-center gap-1 mt-2">
+          {change > 0 ? (
+            <ArrowUpRight className="h-3 w-3 text-green-300" />
+          ) : change < 0 ? (
+            <ArrowDownRight className="h-3 w-3 text-red-300" />
+          ) : (
+            <Minus className="h-3 w-3 text-gray-300" />
+          )}
+          <span className="text-[10px] font-medium">{Math.abs(change)}% from yesterday</span>
+        </div>
+      )}
+    </div>
+    <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20 transform scale-x-0 group-hover:scale-x-100 transition-transform duration-500 origin-left" />
+  </div>
+);
+
+// User Filter Dropdown Component
+const UserFilterDropdown = ({ filters, setFilters, uniqueUsers }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelectUser = (username) => {
+    setFilters({ ...filters, username });
+    setIsOpen(false);
+  };
+
+  const selectedUser = uniqueUsers.find(u => u.username === filters.username);
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 transition-all text-sm"
+      >
+        <div className="flex items-center gap-2">
+          <Users className="h-3.5 w-3.5 text-gray-400" />
+          <span className="text-sm text-gray-700">
+            {selectedUser ? selectedUser.username : 'All Users'}
+          </span>
+        </div>
+        <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
+      </button>
+
+      {isOpen && (
+        <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-200 z-50 max-h-100 overflow-y-auto animate-fadeIn">
+          <div className="sticky top-0 bg-gray-50 px-2 py-1.5 border-b border-gray-200">
+            <div className="relative">
+              <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-3 w-3 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search users..."
+                className="w-full pl-6 pr-2 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+          <button
+            onClick={() => handleSelectUser('')}
+            className="w-full px-2 py-1.5 text-left hover:bg-gray-50 flex items-center gap-2 transition-colors text-xs"
+          >
+            <div className="h-5 w-5 bg-gray-200 rounded flex items-center justify-center">
+              <Users className="h-2.5 w-2.5 text-gray-500" />
+            </div>
+            <div>
+              <div className="text-xs font-medium text-gray-900">All Users</div>
+              <div className="text-[14px] text-gray-500">Show all user activities</div>
+            </div>
+          </button>
+          {uniqueUsers.map(userOption => {
+            const { Icon: RoleIcon, color: roleColor } = getRoleIcon(userOption.role);
+            return (
+              <button
+                key={userOption.username}
+                onClick={() => handleSelectUser(userOption.username)}
+                className="w-full px-2 py-1.5 text-left hover:bg-gray-50 flex items-center gap-2 transition-colors text-xs"
+              >
+                <div className={`h-5 w-5 ${getUserAvatarColor(userOption.username)} rounded flex items-center justify-center text-white text-[10px] font-bold`}>
+                  {getUserInitials(userOption.username)}
+                </div>
+                <div className="flex-1">
+                  <div className="text-xs font-medium text-gray-900">{userOption.username}</div>
+                  <div className="flex items-center gap-0.5">
+                    <RoleIcon className={`h-2 w-2 ${roleColor}`} />
+                    <span className={`text-[10px] capitalize ${roleColor}`}>{userOption.role}</span>
+                  </div>
+                </div>
+                {filters.username === userOption.username && (
+                  <CheckCircle className="h-3 w-3 text-green-500" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const AuditLogs = () => {
   const { user } = useAuth();
   const { isConnected, lastMessage, connectionError, totalConnected } = useWebSocket(true);
@@ -55,51 +213,6 @@ const AuditLogs = () => {
   const [securityAlerts, setSecurityAlerts] = useState([]);
   const [showAlertBanner, setShowAlertBanner] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-
-  // ==================== WEBSOCKET REAL-TIME HANDLER ====================
-
-  useEffect(() => {
-    if (!lastMessage) return;
-
-    const { type, data } = lastMessage;
-    console.log('📨 Audit WebSocket message:', type, data);
-
-    switch (type) {
-      case 'SECURITY_ALERT':
-        setSecurityAlerts(prev => [{
-          id: Date.now(),
-          message: data.alert?.message || 'Security alert detected',
-          severity: data.severity || 'WARNING',
-          timestamp: data.timestamp || new Date().toISOString()
-        }, ...prev].slice(0, 10));
-        setShowAlertBanner(true);
-        setLiveUpdateCount(prev => prev + 1);
-        setTimeout(() => setShowAlertBanner(false), 10000);
-        break;
-
-      case 'AUDIT_EVENT':
-        console.log('New audit event received:', data);
-        fetchLogs();
-        fetchStats();
-        fetchSummary();
-        setLiveUpdateCount(prev => prev + 1);
-        break;
-
-      case 'AUDIT_STATS_UPDATE':
-        if (data) {
-          setStats(prev => ({ ...prev, ...data }));
-          setLiveUpdateCount(prev => prev + 1);
-        }
-        break;
-
-      case 'CONNECTED':
-        console.log('WebSocket connected for audit logs');
-        break;
-
-      default:
-        break;
-    }
-  }, [lastMessage]);
 
   useEffect(() => {
     if (liveUpdateCount > 0) {
@@ -229,6 +342,51 @@ const AuditLogs = () => {
       console.error('Failed to fetch security alerts:', err);
     }
   }, []);
+
+  // ==================== WEBSOCKET REAL-TIME HANDLER ====================
+
+  useEffect(() => {
+    if (!lastMessage) return;
+
+    const { type, data } = lastMessage;
+    console.log('📨 Audit WebSocket message:', type, data);
+
+    switch (type) {
+      case 'SECURITY_ALERT':
+        setSecurityAlerts(prev => [{
+          id: Date.now(),
+          message: data.alert?.message || 'Security alert detected',
+          severity: data.severity || 'WARNING',
+          timestamp: data.timestamp || new Date().toISOString()
+        }, ...prev].slice(0, 10));
+        setShowAlertBanner(true);
+        setLiveUpdateCount(prev => prev + 1);
+        setTimeout(() => setShowAlertBanner(false), 10000);
+        break;
+
+      case 'AUDIT_EVENT':
+        console.log('New audit event received:', data);
+        fetchLogs();
+        fetchStats();
+        fetchSummary();
+        setLiveUpdateCount(prev => prev + 1);
+        break;
+
+      case 'AUDIT_STATS_UPDATE':
+        if (data) {
+          setStats(prev => ({ ...prev, ...data }));
+          setLiveUpdateCount(prev => prev + 1);
+        }
+        break;
+
+      case 'CONNECTED':
+        console.log('WebSocket connected for audit logs');
+        break;
+
+      default:
+        break;
+    }
+  }, [lastMessage]);
 
   // ==================== INITIAL LOAD ====================
 
@@ -573,17 +731,6 @@ const AuditLogs = () => {
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const getRoleIcon = (role) => {
-    const roleMap = {
-      'admin': { icon: Crown, color: 'text-amber-500', bg: 'bg-amber-100', label: 'Administrator' },
-      'marketing agent': { icon: Star, color: 'text-purple-500', bg: 'bg-purple-100', label: 'Marketing Agent' },
-      'agent': { icon: Briefcase, color: 'text-blue-500', bg: 'bg-blue-100', label: 'Support Agent' },
-    };
-    const matched = roleMap[role?.toLowerCase()] || { icon: UserCircle, color: 'text-gray-500', bg: 'bg-gray-100', label: role || 'User' };
-    const Icon = matched.icon;
-    return { Icon, ...matched };
-  };
-
   const getRoleBadge = (role) => {
     const { Icon, color, bg, label } = getRoleIcon(role);
     return (
@@ -592,25 +739,6 @@ const AuditLogs = () => {
         <span className={`text-xs font-medium ${color}`}>{label}</span>
       </div>
     );
-  };
-
-  const getUserInitials = (username) => {
-    return username?.charAt(0)?.toUpperCase() || 'U';
-  };
-
-  const getUserAvatarColor = (username) => {
-    const colors = [
-      'from-blue-500 to-blue-600',
-      'from-purple-500 to-purple-600',
-      'from-emerald-500 to-emerald-600',
-      'from-rose-500 to-rose-600',
-      'from-amber-500 to-amber-600',
-      'from-cyan-500 to-cyan-600',
-      'from-indigo-500 to-indigo-600',
-      'from-pink-500 to-pink-600'
-    ];
-    const hash = username?.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) || 0;
-    return colors[hash % colors.length];
   };
 
   const getActionIcon = (action) => {
@@ -702,35 +830,6 @@ const AuditLogs = () => {
 
   // Unique users from logs for filter
   const uniqueUsers = [...new Map(logs.map(log => [log.username, { username: log.username, role: log.user_role }])).values()];
-
-  const AnimatedStatCard = ({ title, value, icon: Icon, color, change, subtitle }) => (
-    <div className={`group relative overflow-hidden bg-gradient-to-r ${color} rounded-2xl p-5 text-white shadow-xl hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1`}>
-      <div className="absolute top-0 right-0 w-32 h-32 opacity-10 group-hover:opacity-20 transition-opacity">
-        <Icon className="w-full h-full" />
-      </div>
-      <div className="relative z-10">
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-white/80 text-xs font-medium tracking-wide">{title}</p>
-          <Icon className="h-6 w-6 opacity-80" />
-        </div>
-        <p className="text-3xl font-bold mb-1">{typeof value === 'number' ? value.toLocaleString() : value}</p>
-        {subtitle && <p className="text-white/70 text-[10px]">{subtitle}</p>}
-        {change !== undefined && (
-          <div className="flex items-center gap-1 mt-2">
-            {change > 0 ? (
-              <ArrowUpRight className="h-3 w-3 text-green-300" />
-            ) : change < 0 ? (
-              <ArrowDownRight className="h-3 w-3 text-red-300" />
-            ) : (
-              <Minus className="h-3 w-3 text-gray-300" />
-            )}
-            <span className="text-[10px] font-medium">{Math.abs(change)}% from yesterday</span>
-          </div>
-        )}
-      </div>
-      <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20 transform scale-x-0 group-hover:scale-x-100 transition-transform duration-500 origin-left" />
-    </div>
-  );
 
   // User Avatar Component with Hover Card
   const UserAvatarWithCard = ({ username, role, userId, timestamp }) => {
@@ -850,97 +949,6 @@ const AuditLogs = () => {
                 </button>
               </div>
             </div>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  // User Filter Dropdown Component
-  const UserFilterDropdown = () => {
-    const [isOpen, setIsOpen] = useState(false);
-    const dropdownRef = useRef(null);
-
-    useEffect(() => {
-      const handleClickOutside = (event) => {
-        if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-          setIsOpen(false);
-        }
-      };
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
-
-    const handleSelectUser = (username) => {
-      setFilters({ ...filters, username });
-      setIsOpen(false);
-    };
-
-    const selectedUser = uniqueUsers.find(u => u.username === filters.username);
-
-    return (
-      <div className="relative" ref={dropdownRef}>
-        <button
-          onClick={() => setIsOpen(!isOpen)}
-          className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100 transition-all text-sm"
-        >
-          <div className="flex items-center gap-2">
-            <Users className="h-3.5 w-3.5 text-gray-400" />
-            <span className="text-sm text-gray-700">
-              {selectedUser ? selectedUser.username : 'All Users'}
-            </span>
-          </div>
-          <ChevronDown className="h-3.5 w-3.5 text-gray-400" />
-        </button>
-
-        {isOpen && (
-          <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-200 z-50 max-h-100 overflow-y-auto animate-fadeIn">
-            <div className="sticky top-0 bg-gray-50 px-2 py-1.5 border-b border-gray-200">
-              <div className="relative">
-                <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-3 w-3 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Search users..."
-                  className="w-full pl-6 pr-2 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-            <button
-              onClick={() => handleSelectUser('')}
-              className="w-full px-2 py-1.5 text-left hover:bg-gray-50 flex items-center gap-2 transition-colors text-xs"
-            >
-              <div className="h-5 w-5 bg-gray-200 rounded flex items-center justify-center">
-                <Users className="h-2.5 w-2.5 text-gray-500" />
-              </div>
-              <div>
-                <div className="text-xs font-medium text-gray-900">All Users</div>
-                <div className="text-[14px] text-gray-500">Show all user activities</div>
-              </div>
-            </button>
-            {uniqueUsers.map(userOption => {
-              const { Icon: RoleIcon, color: roleColor } = getRoleIcon(userOption.role);
-              return (
-                <button
-                  key={userOption.username}
-                  onClick={() => handleSelectUser(userOption.username)}
-                  className="w-full px-2 py-1.5 text-left hover:bg-gray-50 flex items-center gap-2 transition-colors text-xs"
-                >
-                  <div className={`h-5 w-5 ${getUserAvatarColor(userOption.username)} rounded flex items-center justify-center text-white text-[10px] font-bold`}>
-                    {getUserInitials(userOption.username)}
-                  </div>
-                  <div className="flex-1">
-                    <div className="text-xs font-medium text-gray-900">{userOption.username}</div>
-                    <div className="flex items-center gap-0.5">
-                      <RoleIcon className={`h-2 w-2 ${roleColor}`} />
-                      <span className={`text-[10px] capitalize ${roleColor}`}>{userOption.role}</span>
-                    </div>
-                  </div>
-                  {filters.username === userOption.username && (
-                    <CheckCircle className="h-3 w-3 text-green-500" />
-                  )}
-                </button>
-              );
-            })}
           </div>
         )}
       </div>
@@ -1142,7 +1150,11 @@ const AuditLogs = () => {
                 </div>
 
                 <div className="relative">
-                  <UserFilterDropdown />
+                  <UserFilterDropdown
+                    filters={filters}
+                    setFilters={setFilters}
+                    uniqueUsers={uniqueUsers}
+                  />
                 </div>
 
                 <div className="relative">

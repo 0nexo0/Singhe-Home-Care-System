@@ -21,6 +21,10 @@ export const useWebSocket = (isEnabled = true) => {
   const reconnectAttemptsRef = useRef(0);
   const maxReconnectAttempts = 5;
   const isUnmountedRef = useRef(false);
+  // Holds the latest connect(). The reconnect timer below fires long after
+  // the render that scheduled it, so it cannot close over `connect` directly
+  // without reading a binding that may already be stale.
+  const connectRef = useRef(null);
 
 
   const getWebSocketUrl = useCallback(() => {
@@ -236,7 +240,7 @@ export const useWebSocket = (isEnabled = true) => {
               if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
               reconnectTimeoutRef.current = setTimeout(() => {
                 console.log(`🔄 Reconnecting... (${reconnectAttemptsRef.current}/${maxReconnectAttempts})`);
-                connect();
+                connectRef.current?.();
               }, delay);
             } else {
               console.log(`❌ Max reconnect attempts reached`);
@@ -252,6 +256,10 @@ export const useWebSocket = (isEnabled = true) => {
       setConnectionError(error.message);
     }
   }, [isEnabled, getWebSocketUrl, isUserAuthenticated]);
+
+  useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
 
   const sendMessage = useCallback((message) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
